@@ -108,24 +108,49 @@ jobs:
             kids_learn/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
 
+      # 自检 GITHUB_TOKEN 的实际仓库权限，便于定位 403
+      - name: Check GITHUB_TOKEN permissions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "TOKEN_PERMS=$(gh api -i /repos/Radishbbtt/kids-learn-apk 2>/dev/null | grep -i 'x-accepted-github-permissions' | tr -d '\r' || echo UNAVAILABLE)"
+
       # 发布为公开 Release，产出免登录 CDN 直链，下载更快
       - name: Publish Release with public APK link
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
+          gh release create --help >/dev/null 2>&1 || { echo "::error::GH_CLI_MISSING"; exit 1; }
           APK=""
-          for f in kids_learn/build/app/outputs/flutter-apk/app-release.apk kids_learn/build/app/outputs/flutter-apk/app-debug.apk; do
+          for f in \
+            build/app/outputs/flutter-apk/app-release.apk \
+            build/app/outputs/flutter-apk/app-debug.apk \
+            kids_learn/build/app/outputs/flutter-apk/app-release.apk \
+            kids_learn/build/app/outputs/flutter-apk/app-debug.apk; do
             if [ -f "$f" ]; then APK="$f"; break; fi
           done
-          if [ -z "$APK" ]; then echo "::error::NO_APK_FOR_RELEASE"; exit 1; fi
+          if [ -z "$APK" ]; then
+            echo "::error::NO_APK_FOR_RELEASE cwd=$(pwd) files=$(ls build/app/outputs/flutter-apk/ 2>/dev/null || echo NONE)"
+            exit 1
+          fi
+          echo "FOUND_APK=$APK"
           TAG="v1.0.$(date +%Y%m%d%H%M)"
+          RC=0
           if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 "$APK" --clobber
-            echo "RELEASE_URL=https://github.com/Radishbbtt/kids-learn-apk/releases/download/v1.0.0/$(basename "$APK")"
+            gh release upload v1.0.0 "$APK" --clobber > /tmp/release.log 2>&1 || RC=$?
           else
             gh release create v1.0.0 "$APK" \
               --title "小学习题宝 v1.0.0 (MVP)" \
-              --notes "儿童学习软件 MVP：科目管理 / 拍照录题 / 错题本 / 简单统计。免登录直链下载 APK。"
-            echo "RELEASE_URL=https://github.com/Radishbbtt/kids-learn-apk/releases/download/v1.0.0/$(basename "$APK")"
+              --notes "儿童学习软件 MVP：科目管理 / 拍照录题 / 错题本 / 简单统计。免登录直链下载 APK。" > /tmp/release.log 2>&1 || RC=$?
           fi
+          cat /tmp/release.log
+          if [ "$RC" -ne 0 ]; then
+            if grep -qiE "Resource not accessible|403|permission|forbidden" /tmp/release.log; then
+              echo "::error::RELEASE_PERMISSION_DENIED - 请在仓库 Settings/Actions/Workflow permissions 开启 Read and write permissions"
+            else
+              echo "::error::RELEASE_FAILED rc=$RC"
+            fi
+            exit "$RC"
+          fi
+          echo "RELEASE_URL=https://github.com/Radishbbtt/kids-learn-apk/releases/download/v1.0.0/$(basename "$APK")"
