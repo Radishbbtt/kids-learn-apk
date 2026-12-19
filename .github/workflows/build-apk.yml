@@ -5,6 +5,7 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+# 源码位于仓库的 kids_learn/ 子目录，所有 shell 步骤在该目录执行
 defaults:
   run:
     working-directory: kids_learn
@@ -19,46 +20,69 @@ jobs:
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: stable
 
       - name: Flutter version
         run: flutter --version
 
       - name: Generate Android platform files
         run: |
+          cp pubspec.yaml /tmp/pubspec.backup
           if [ ! -d android ]; then
             flutter create --org com.kidslearn --platforms=android .
           fi
+          cp /tmp/pubspec.backup pubspec.yaml
+          echo "PUBSPEC_DEPS=$(grep -E 'provider|fl_chart|sqflite|image_picker' pubspec.yaml | tr '\n' ' ')"
 
       - name: Inject camera/gallery permissions
         run: |
           M=android/app/src/main/AndroidManifest.xml
+          CLOSE=$(printf '\x3c/manifest\x3e')
+          P1=$(printf '\x3cuses-permission android:name="android.permission.CAMERA"/\x3e')
+          P2=$(printf '\x3cuses-permission android:name="android.permission.READ_MEDIA_IMAGES"/\x3e')
+          P3=$(printf '\x3cuses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/\x3e')
           if ! grep -q "android.permission.CAMERA" "$M"; then
-            sed -i 's#</manifest>#  <uses-permission android:name="android.permission.CAMERA"/>\n  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n</manifest>#' "$M"
+            sed -i "s|$CLOSE|    $P1\n    $P2\n    $P3\n  $CLOSE|" "$M"
           fi
+          grep -c "uses-permission" "$M"
 
       - name: Set minSdkVersion 21
         run: |
-          G=android/app/build.gradle
-          if [ -f "$G" ]; then
-            sed -i -E 's/minSdkVersion [0-9]+/minSdkVersion 21/; s/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/' "$G"
-          fi
+          for G in android/app/build.gradle android/app/build.gradle.kts; do
+            [ -f "$G" ] || continue
+            sed -i -E 's/minSdkVersion [0-9]+/minSdkVersion 21/; s/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/; s/minSdk = flutter.minSdkVersion/minSdk = 21/; s/minSdk = [0-9]+/minSdk = 21/' "$G"
+          done
 
       - name: Pub get
         run: flutter pub get
 
-      - name: Analyze (report only)
+      - name: Analyze diagnostics
         continue-on-error: true
-        run: flutter analyze
+        run: |
+          flutter analyze 2>&1 | tee /tmp/analyze.log
+          grep -iE "error -|error:|issues found" /tmp/analyze.log | head -12 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: |
+          set +e
+          flutter build apk --release 2>&1 | tee /tmp/build.log
+          CODE=${PIPESTATUS[0]}
+          if [ "$CODE" -ne 0 ]; then
+            echo "::error::BUILD_FAILED exit=$CODE"
+            grep -iE "error:|FAILURE:|What went wrong|Exception|not found|cannot find|Could not|Execution failed|unsatisfied|Gradle build failed" /tmp/build.log | head -12 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            echo "PUBSPEC_NOW=$(grep -E 'provider|fl_chart|sqflite|image_picker' pubspec.yaml | tr '\n' ' ')"
+            exit "$CODE"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
