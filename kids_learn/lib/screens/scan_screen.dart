@@ -154,8 +154,7 @@ class _ScanScreenState extends State<ScanScreen> {
           const SizedBox(height: 12),
           _buildImageArea(),
           const SizedBox(height: 16),
-         if (_processing)
-                   if (_processing)
+          if (_processing)
             const Padding(
               padding: EdgeInsets.all(24),
               child: Center(
@@ -169,7 +168,6 @@ class _ScanScreenState extends State<ScanScreen> {
               ),
             )
           else if (_draft != null) _buildEditor(),
-
           if (_draft != null) const SizedBox(height: 20),
         ],
       ),
