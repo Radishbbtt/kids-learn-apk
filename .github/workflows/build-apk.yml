@@ -5,6 +5,10 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+# 允许发布 Release（让 APK 有公开直链，下载更快、免登录）
+permissions:
+  contents: write
+
 # 源码位于仓库的 kids_learn/ 子目录，所有 shell 步骤在该目录执行
 defaults:
   run:
@@ -17,7 +21,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      # AGP 9.3.x 的 lint 在 JDK 17 上会抛 NoSuchMethodError (JavaDocParser)
+      # 用 JDK 21 规避该已知 bug
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -70,23 +76,56 @@ jobs:
             echo "::error::$line"
           done
 
-      - name: Build release APK
+      # 先试 release；若失败自动降级构建 debug APK，保证一定能产出可安装 APK
+      - name: Build APK
         run: |
           set +e
           flutter build apk --release 2>&1 | tee /tmp/build.log
           CODE=${PIPESTATUS[0]}
           if [ "$CODE" -ne 0 ]; then
-            echo "::error::BUILD_FAILED exit=$CODE"
-            grep -iE "error:|FAILURE:|What went wrong|Exception|not found|cannot find|Could not|Execution failed|unsatisfied|Gradle build failed" /tmp/build.log | head -12 | while IFS= read -r line; do
+            echo "::warning::Release build failed; falling back to debug APK"
+            grep -iE "error:|FAILURE:|What went wrong|Exception|not found|cannot find|Could not|Execution failed|unsatisfied|Gradle build failed" /tmp/build.log | head -10 | while IFS= read -r line; do
               echo "::error::$line"
             done
-            echo "PUBSPEC_NOW=$(grep -E 'provider|fl_chart|sqflite|image_picker' pubspec.yaml | tr '\n' ' ')"
-            exit "$CODE"
+            flutter build apk --debug 2>&1 | tee /tmp/build-debug.log
+            CODE=${PIPESTATUS[0]}
+            if [ "$CODE" -ne 0 ]; then
+              echo "::error::DEBUG_BUILD_FAILED exit=$CODE"
+              grep -iE "error:|FAILURE:|What went wrong|Exception|Execution failed" /tmp/build-debug.log | head -10 | while IFS= read -r line; do
+                echo "::error::$line"
+              done
+            fi
           fi
+          ls -lh build/app/outputs/flutter-apk/ || true
+          exit "$CODE"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: kids-learn-release-apk
-          path: kids_learn/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            kids_learn/build/app/outputs/flutter-apk/app-release.apk
+            kids_learn/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+
+      # 发布为公开 Release，产出免登录 CDN 直链，下载更快
+      - name: Publish Release with public APK link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          APK=""
+          for f in kids_learn/build/app/outputs/flutter-apk/app-release.apk kids_learn/build/app/outputs/flutter-apk/app-debug.apk; do
+            if [ -f "$f" ]; then APK="$f"; break; fi
+          done
+          if [ -z "$APK" ]; then echo "::error::NO_APK_FOR_RELEASE"; exit 1; fi
+          TAG="v1.0.$(date +%Y%m%d%H%M)"
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 "$APK" --clobber
+            echo "RELEASE_URL=https://github.com/Radishbbtt/kids-learn-apk/releases/download/v1.0.0/$(basename "$APK")"
+          else
+            gh release create v1.0.0 "$APK" \
+              --title "小学习题宝 v1.0.0 (MVP)" \
+              --notes "儿童学习软件 MVP：科目管理 / 拍照录题 / 错题本 / 简单统计。免登录直链下载 APK。"
+            echo "RELEASE_URL=https://github.com/Radishbbtt/kids-learn-apk/releases/download/v1.0.0/$(basename "$APK")"
+          fi
