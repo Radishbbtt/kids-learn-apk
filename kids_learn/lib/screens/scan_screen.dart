@@ -154,10 +154,11 @@ class _ScanScreenState extends State<ScanScreen> {
           const SizedBox(height: 12),
           _buildImageArea(),
           const SizedBox(height: 16),
-          if (_processing)
-            const Center(
+         if (_processing)
+            const Padding(
               padding: EdgeInsets.all(24),
-              child: Column(
+              child: Center(
+                child: Column(
                 children: [
                   CircularProgressIndicator(),
                   SizedBox(height: 12),
