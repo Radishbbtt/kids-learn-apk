@@ -155,18 +155,21 @@ class _ScanScreenState extends State<ScanScreen> {
           _buildImageArea(),
           const SizedBox(height: 16),
          if (_processing)
+                   if (_processing)
             const Padding(
               padding: EdgeInsets.all(24),
               child: Center(
                 child: Column(
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 12),
-                  Text('正在识别题目…', style: TextStyle(color: AppTheme.textMuted)),
-                ],
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text('正在识别题目…', style: TextStyle(color: AppTheme.textMuted)),
+                  ],
+                ),
               ),
             )
           else if (_draft != null) _buildEditor(),
+
           if (_draft != null) const SizedBox(height: 20),
         ],
       ),
