@@ -53,7 +53,7 @@ class SimilarEngine {
       .replaceAll(RegExp(r'\s+'), '');
 
   /// 返回对应题型的生成器闭包，无法识别时返回 null。
-  static SimilarQuestion Function(Random)? _parse(String s) {
+  static SimilarQuestion? Function(Random)? _parse(String s) {
     final quad = RegExp(r'^(?:解方程[:：]?)?([+-]?\d*)\*?[xX]\^2([+-]\d*)\*?[xX]([+-]\d*)=0$')
         .firstMatch(s);
     if (quad != null) {

@@ -158,7 +158,7 @@ class _GradeScreenState extends State<GradeScreen> {
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: AppTheme.fromHex(s.color),
-          child: Text(s.icon, fontSize: 18),
+          child: Text(s.icon, style: const TextStyle(fontSize: 18)),
         ),
         title: Text(s.name, style: const TextStyle(fontSize: 14)),
         subtitle: Text(s.isPreset == 1 ? '预置通用科目' : (s.gradeId == null ? '自定义通用科目' : '年级专属科目'),
