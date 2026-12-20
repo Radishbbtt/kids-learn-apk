@@ -14,7 +14,7 @@ class DbHelper {
   Database? _db;
 
   static const _dbName = 'kids_learn.db';
-  static const _dbVersion = 1;
+  static const _dbVersion = 2;
 
   Future<Database> get database async {
     final db = _db;
@@ -34,11 +34,21 @@ class DbHelper {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
   }
 
   Future<void> _onCreate(Database db, int version) async {
     final batch = db.batch();
+    batch.execute('''
+      CREATE TABLE grades (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        number INTEGER NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        stage TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    ''');
     batch.execute('''
       CREATE TABLE subjects (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,7 +57,9 @@ class DbHelper {
         color TEXT DEFAULT '#534AB7',
         is_preset INTEGER DEFAULT 0,
         sort_order INTEGER DEFAULT 0,
-        created_at TEXT NOT NULL
+        grade_id INTEGER,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (grade_id) REFERENCES grades(id) ON DELETE CASCADE
       )
     ''');
     batch.execute('''
@@ -62,8 +74,10 @@ class DbHelper {
         error_reason TEXT,
         source TEXT DEFAULT 'ocr_manual',
         mastery REAL DEFAULT 0.0,
+        parent_question_id INTEGER,
         created_at TEXT NOT NULL,
-        FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
+        FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE,
+        FOREIGN KEY (parent_question_id) REFERENCES questions(id) ON DELETE SET NULL
       )
     ''');
     batch.execute('''
@@ -115,8 +129,63 @@ class DbHelper {
         'CREATE INDEX idx_questions_mark ON questions(mark)');
     batch.execute(
         'CREATE INDEX idx_review_next ON review_records(next_review_at)');
+    batch.execute('''
+      CREATE TABLE app_config (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    batch.execute('CREATE INDEX idx_subjects_grade ON subjects(grade_id)');
+    batch.execute('CREATE INDEX idx_questions_parent ON questions(parent_question_id)');
     await batch.commit(noResult: true);
+    await _seedPresetGrades(db);
     await _seedPresetSubjects(db);
+  }
+
+  /// v1 -> v2 迁移：保留全部既有题目与科目数据，仅增量加表/加列。
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS grades (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          number INTEGER NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          stage TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await _seedPresetGrades(db);
+      if (!await _hasColumn(db, 'subjects', 'grade_id')) {
+        await db.execute('ALTER TABLE subjects ADD COLUMN grade_id INTEGER');
+      }
+      if (!await _hasColumn(db, 'questions', 'parent_question_id')) {
+        await db.execute('ALTER TABLE questions ADD COLUMN parent_question_id INTEGER');
+      }
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS app_config (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_subjects_grade ON subjects(grade_id)');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_questions_parent ON questions(parent_question_id)');
+    }
+  }
+
+  Future<bool> _hasColumn(Database db, String table, String column) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    return cols.any((c) => c['name'] == column);
+  }
+
+  Future<void> _seedPresetGrades(Database db) async {
+    final count = (await db.rawQuery('SELECT COUNT(*) AS c FROM grades')).first['c'] as int;
+    if (count > 0) return;
+    final now = DateTime.now().toIso8601String();
+    for (final g in Grade.presetGrades(now)) {
+      await db.insert('grades', g.toMap(), conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
   }
 
   Future<void> _seedPresetSubjects(Database db) async {
@@ -145,10 +214,44 @@ class DbHelper {
     }
   }
 
-  // ---------- subjects ----------
-  Future<List<Subject>> getSubjects() async {
+  // ---------- grades ----------
+  Future<List<Grade>> getGrades() async {
     final db = await database;
-    final rows = await db.query('subjects', orderBy: 'sort_order ASC, id ASC');
+    final rows = await db.query('grades', orderBy: 'number ASC');
+    return rows.map(Grade.fromMap).toList();
+  }
+
+  Future<Grade?> getGradeByNumber(int number) async {
+    final db = await database;
+    final rows = await db.query('grades', where: 'number = ?', whereArgs: [number], limit: 1);
+    return rows.isEmpty ? null : Grade.fromMap(rows.first);
+  }
+
+  Future<Grade?> getGradeById(int id) async {
+    final db = await database;
+    final rows = await db.query('grades', where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : Grade.fromMap(rows.first);
+  }
+
+  // ---------- subjects ----------
+  /// gradeId == null 返回全部；否则返回「该年级专属 + 通用科目」。
+  Future<List<Subject>> getSubjects({int? gradeId}) async {
+    final db = await database;
+    final rows = gradeId == null
+        ? await db.query('subjects', orderBy: 'sort_order ASC, id ASC')
+        : await db.rawQuery(
+            'SELECT * FROM subjects WHERE grade_id = ? OR grade_id IS NULL '
+            'ORDER BY (grade_id IS NULL) ASC, sort_order ASC, id ASC',
+            [gradeId]);
+    return rows.map(Subject.fromMap).toList();
+  }
+
+  /// 仅某年级自己的专属科目（用于年级管理页）。
+  Future<List<Subject>> getGradeSubjects(int gradeId) async {
+    final db = await database;
+    final rows = await db.query('subjects',
+        where: 'grade_id = ?', whereArgs: [gradeId],
+        orderBy: 'sort_order ASC, id ASC');
     return rows.map(Subject.fromMap).toList();
   }
 
@@ -173,6 +276,9 @@ class DbHelper {
         await txn.delete('review_records', where: 'question_id = ?', whereArgs: [qid]);
         await txn.delete('question_kp', where: 'question_id = ?', whereArgs: [qid]);
       }
+      await txn.rawUpdate(
+          'UPDATE questions SET parent_question_id = NULL WHERE parent_question_id IN '
+          '(SELECT id FROM questions WHERE subject_id = ?)', [id]);
       await txn.delete('questions', where: 'subject_id = ?', whereArgs: [id]);
       await txn.delete('knowledge_points', where: 'subject_id = ?', whereArgs: [id]);
       await txn.delete('profile_cache', where: 'subject_id = ?', whereArgs: [id]);
@@ -210,7 +316,11 @@ class DbHelper {
 
   Future<int> deleteQuestion(int id) async {
     final db = await database;
-    return db.delete('questions', where: 'id = ?', whereArgs: [id]);
+    return db.transaction((txn) async {
+      await txn.rawUpdate(
+          'UPDATE questions SET parent_question_id = NULL WHERE parent_question_id = ?', [id]);
+      return txn.delete('questions', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<List<Question>> getQuestions({
@@ -254,11 +364,58 @@ class DbHelper {
         id: q.id, subjectId: q.subjectId, stem: q.stem, answer: q.answer,
         analysis: q.analysis, imagePath: q.imagePath, mark: q.mark,
         errorReason: q.errorReason, source: q.source, mastery: q.mastery,
+        parentQuestionId: q.parentQuestionId,
         createdAt: q.createdAt,
         kps: kpRows.map(KnowledgePoint.fromMap).toList(),
       ));
     }
     return questions;
+  }
+
+  /// 查询某母题下已生成的全部相似题（按录入时间倒序）。
+  Future<List<Question>> getSimilarQuestions(int parentQuestionId) async {
+    final db = await database;
+    final rows = await db.query('questions',
+        where: 'parent_question_id = ?', whereArgs: [parentQuestionId],
+        orderBy: 'created_at DESC, id DESC');
+    final result = <Question>[];
+    for (final row in rows) {
+      final q = Question.fromMap(row);
+      final kpRows = await db.rawQuery('''
+        SELECT k.* FROM knowledge_points k
+        JOIN question_kp qk ON qk.kp_id = k.id
+        WHERE qk.question_id = ?
+      ''', [q.id]);
+      result.add(Question(
+        id: q.id, subjectId: q.subjectId, stem: q.stem, answer: q.answer,
+        analysis: q.analysis, imagePath: q.imagePath, mark: q.mark,
+        errorReason: q.errorReason, source: q.source, mastery: q.mastery,
+        parentQuestionId: q.parentQuestionId, createdAt: q.createdAt,
+        kps: kpRows.map(KnowledgePoint.fromMap).toList(),
+      ));
+    }
+    return result;
+  }
+
+  // ---------- app_config（OCR/接口配置持久化） ----------
+  Future<String?> getConfig(String key) async {
+    final db = await database;
+    final rows = await db.query('app_config', where: 'key = ?', whereArgs: [key], limit: 1);
+    return rows.isEmpty ? null : rows.first['value'] as String;
+  }
+
+  Future<void> setConfig(String key, String value) async {
+    final db = await database;
+    await db.insert('app_config', {
+      'key': key,
+      'value': value,
+      'updated_at': DateTime.now().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<int> deleteConfig(String key) async {
+    final db = await database;
+    return db.delete('app_config', where: 'key = ?', whereArgs: [key]);
   }
 
   // ---------- knowledge points ----------

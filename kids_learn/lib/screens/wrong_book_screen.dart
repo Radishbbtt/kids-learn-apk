@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
+import '../services/export_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'similar_screen.dart';
 
 class WrongBookScreen extends StatefulWidget {
   const WrongBookScreen({super.key});
@@ -52,6 +54,11 @@ class _WrongBookScreenState extends State<WrongBookScreen> {
       appBar: AppBar(
         title: const Text('错题本'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.file_download_outlined),
+            tooltip: '导出当前错题列表',
+            onPressed: _list.isEmpty ? null : _showExportSheet,
+          ),
           IconButton(icon: const Icon(Icons.filter_list), onPressed: _showFilterSheet),
         ],
       ),
@@ -184,6 +191,13 @@ class _WrongBookScreenState extends State<WrongBookScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                TextButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => SimilarScreen(parent: q),
+                  )),
+                  icon: const Icon(Icons.auto_awesome, size: 16),
+                  label: const Text('相似题'),
+                ),
                 TextButton.icon(
                   onPressed: () => _showDetail(q),
                   icon: const Icon(Icons.replay, size: 16),
@@ -366,6 +380,135 @@ class _WrongBookScreenState extends State<WrongBookScreen> {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  ExportFilter _currentFilter(AppState state) {
+    final subjectName = _subjectId == null
+        ? null
+        : state.subjects.firstWhere((s) => s.id == _subjectId,
+            orElse: () => Subject(name: '', createdAt: '')).name;
+    return ExportFilter(
+      gradeName: state.currentGrade?.name,
+      subjectName: (subjectName == null || subjectName.isEmpty) ? null : subjectName,
+      markLabel: _mark == null ? null : QuestionMarkX.fromDb(_mark!).label,
+      reasonLabel: _reason?.label,
+      onlyUnmastered: _onlyUnmastered,
+      orderBy: _orderBy,
+    );
+  }
+
+  void _showExportSheet() {
+    final state = context.read<AppState>();
+    final filter = _currentFilter(state);
+    final rows = List<Question>.from(_list);
+    ExportFormat format = ExportFormat.csv;
+    bool includeAnswers = true;
+    ExportResult? result;
+    String? error;
+    bool busy = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('导出当前错题列表',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                const SizedBox(height: 8),
+                Text('共 ${rows.length} 道题 · ${filter.summary}',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textMuted, height: 1.5)),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  children: ExportFormat.values.map((f) => ChoiceChip(
+                    label: Text(f.label),
+                    selected: format == f,
+                    onSelected: (_) => setS(() { format = f; result = null; }),
+                  )).toList(),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: includeAnswers,
+                  title: const Text('包含答案与解析（关闭则生成空白练习卷）',
+                      style: TextStyle(fontSize: 13)),
+                  onChanged: (v) => setS(() => includeAnswers = v ?? true),
+                ),
+                const SizedBox(height: 8),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(error!, style: const TextStyle(
+                        fontSize: 12, color: AppTheme.accentCoral)),
+                  ),
+                if (result != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accentGreenSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('已生成：${result!.fileName}（${result!.count} 题）',
+                            style: const TextStyle(fontSize: 12, color: AppTheme.accentGreen)),
+                        const SizedBox(height: 4),
+                        Text(result!.filePath,
+                            style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
+                    if (result != null)
+                      ElevatedButton.icon(
+                        onPressed: () async {
+                          try {
+                            await ExportService.share(result!, format);
+                          } catch (e) {
+                            setS(() => error = '分享失败：$e');
+                          }
+                        },
+                        icon: const Icon(Icons.share, size: 16),
+                        label: const Text('分享/保存'),
+                      )
+                    else
+                      ElevatedButton.icon(
+                        onPressed: busy ? null : () async {
+                          setS(() { busy = true; error = null; });
+                          try {
+                            final r = await state.exportQuestions(
+                              questions: rows,
+                              format: format,
+                              filter: filter,
+                              includeAnswers: includeAnswers,
+                            );
+                            setS(() { result = r; busy = false; });
+                          } catch (e) {
+                            setS(() { error = '导出失败：$e'; busy = false; });
+                          }
+                        },
+                        icon: const Icon(Icons.save_alt, size: 16),
+                        label: Text(busy ? '生成中…' : '导出文件'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

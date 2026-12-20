@@ -5,8 +5,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
+import '../services/providers.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'ocr_config_screen.dart';
 
 class ScanScreen extends StatefulWidget {
   final int? preselectedSubjectId;
@@ -76,12 +78,36 @@ class _ScanScreenState extends State<ScanScreen> {
         _answerCtrl.text = q.answer;
         _analysisCtrl.text = q.analysis;
       });
+    } on ServiceException catch (e) {
+      if (mounted) _showOcrError('[${e.code}] ${e.message}');
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('识别失败：$e')));
     } finally {
       if (mounted) setState(() => _processing = false);
     }
+  }
+
+  void _showOcrError(String message) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('OCR 识别未成功'),
+        content: SelectableText(message, style: const TextStyle(fontSize: 13, height: 1.6)),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const OcrConfigScreen(),
+              ));
+            },
+            child: const Text('接口配置'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('关闭')),
+        ],
+      ),
+    );
   }
 
   void _showSourceSheet() {

@@ -3,9 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'grade_screen.dart';
+import 'ocr_config_screen.dart';
 
-/// 我的页：设置入口 + 家长/孩子视角切换占位 + 数据说明。
-/// API Key 不落前端明文，此处仅展示配置状态，真实值走后端中转。
+/// 我的页：年级管理、真实 OCR 接口配置入口与本地数据说明。
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
@@ -23,23 +24,32 @@ class ProfileScreen extends StatelessWidget {
           _tile(Icons.child_care, '孩子视角', '录题、复习、重做', () {
             _toast(context, '当前即孩子视角');
           }),
-          _tile(Icons.family_restroom, '家长视角', '查看画像、导出报告（第二阶段）', () {
-            _toast(context, '家长视角将在第二阶段开放');
+          _tile(Icons.family_restroom, '家长视角', '查看画像、导出报告（规划中）', () {
+            _toast(context, '家长视角将在后续版本开放');
           }),
           const SizedBox(height: 8),
-          _buildSection('数据与接口'),
-          _tile(Icons.cloud_queue, '接口配置', 'OCR / 题库 key 走后端中转，不存本地', () {
-            _toast(context, 'MVP 使用内置模拟识别，无需配置');
+          _buildSection('年级与接口'),
+          _tile(Icons.school, '年级与科目管理',
+              '当前：${state.currentGrade?.name ?? '未选择'} · 覆盖 1—12 年级，每年级可自定义科目', () {
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const GradeScreen(),
+            ));
           }),
-          _tile(Icons.storage, '本地数据', '题目 ${state.questions.length} 道 · 科目 ${state.subjects.length} 门', () {
-            _toast(context, '数据存储于本机 SQLite');
+          _tile(Icons.cloud_queue, 'OCR 接口配置', state.ocrConfig.modeLabel, () {
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const OcrConfigScreen(),
+            ));
           }),
-          _tile(Icons.backup, '备份与同步', '预留云同步接口（第二阶段）', () {
-            _toast(context, '云同步将在后续版本开放');
+          const SizedBox(height: 8),
+          _buildSection('数据'),
+          _tile(Icons.storage, '本地数据',
+              '题目 ${state.questions.length} 道 · 当前年级科目 ${state.subjects.length} 门 · 总科目 ${state.allSubjects.length} 门',
+              () {
+            _toast(context, '数据存储于本机 SQLite（v2）');
           }),
           const SizedBox(height: 8),
           _buildSection('关于'),
-          _tile(Icons.info_outline, '版本', 'v1.0.0 (MVP)', null),
+          _tile(Icons.info_outline, '版本', 'v2.0.0', null),
         ],
       ),
     );

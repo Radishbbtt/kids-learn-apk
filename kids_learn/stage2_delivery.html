@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小学习题宝 · 第二阶段交付与验证说明</title>
+<style>
+:root{--bg:#F7F5EF;--surface:#fff;--primary:#534AB7;--soft:#EEEDFE;--green:#0F6E56;--greenSoft:#E1F5EE;--coral:#993C1D;--coralSoft:#FAECE7;--text:#2C2C2A;--muted:#5F5E5A;--line:#e6e3da}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.65}
+.wrap{max-width:900px;margin:0 auto;padding:28px 20px 60px}h1{font-size:25px;margin:0 0 6px}.sub{color:var(--muted);font-size:14px;margin-bottom:22px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px}
+h2{margin:0 0 10px;font-size:16px;color:var(--primary)}h3{font-size:14px;margin:16px 0 6px}
+.box{border-radius:10px;padding:12px 14px;font-size:13px;margin:8px 0}.warn{background:var(--coralSoft);color:var(--coral)}.ok{background:var(--greenSoft);color:var(--green)}
+code{background:var(--soft);color:var(--primary);padding:2px 6px;border-radius:5px;font-size:12px;word-break:break-all}
+pre{background:#f2f0e8;border-radius:8px;padding:10px 12px;font-size:12px;overflow:auto;white-space:pre-wrap}
+ol{padding-left:22px;font-size:13px}li{margin:5px 0}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:6px;background:var(--soft);color:var(--primary)}
+.tag.new{background:var(--greenSoft);color:var(--green)}
+</style>
+</head>
+<body><div class="wrap">
+<h1>小学习题宝 · 第二阶段交付与验证说明</h1>
+<div class="sub">真实实现 · 零模拟数据 / 零占位接口 / 零伪成功流程</div>
+
+<div class="card">
+<h2>一、需求落地明细</h2>
+<table>
+<tr><th>需求</th><th>实现要点</th></tr>
+<tr><td>1. OCR 非必填 + 真实默认配置</td><td>默认配置即夸克扫描王官方端点 <code>https://scan-business.quark.cn/vision</code>、<code>serviceOption=ocr</code>、<code>RecognizeGeneralDocument</code>、<code>SHA3-256</code> 签名（全部真实值，无占位）。凭据选填：留空仍真实请求夸克，可手填 clientId/clientSecret 或配置后端中转；删除全部 Mock 实现，识别结果直接来自 <code>OcrInfo</code> 响应解析。</td></tr>
+<tr><td>2. 错题导出</td><td>基于当前筛选后的列表导出 CSV（RFC4180+UTF-8 BOM）、HTML 可打印卷、JSON 完整数据；字段含序号/科目/年级/题干/答案/解析/标记/错误原因/掌握度/知识点/来源/母题ID/录入时间；写入应用外部 Download 目录并可系统分享保存。</td></tr>
+<tr><td>3. 年级管理</td><td>预置 1—12 年级（小学/初中/高中），可为每个年级独立新增/重命名/删除专属科目，另支持通用科目；数据库 v1→v2 增量迁移不丢旧数据。</td></tr>
+<tr><td>4. 相似题生成与关联</td><td>用户输入生成数量（1—20）。内置真实数学变式引擎：解析一元一次/二次方程、三步四则计算，随机重选参数并精确求解、生成分步解析；批量入库并写入 <code>parent_question_id</code>、继承母题知识点与复习记录。非支持题型走可配置真实命题服务，未配置时明确报错，绝不伪造题目。</td></tr>
+</table>
+</div>
+
+<div class="card">
+<h2>二、真实阻塞原因（如实说明）</h2>
+<div class="box warn">
+<b>1. OCR 凭据阻塞：</b>夸克扫描王开放平台官方 API 真实可用且注册赠送免费额度，但<b>不提供公开默认 API Key</b>（必须手机号注册后在控制台获取 <code>clientId</code>/<code>clientSecret</code>）。因此未配置凭据时，默认扫描会真实请求夸克服务并返回官方错误码 <code>A0100 访问未授权</code>，App 展示该真实错误与官方领取地址 <code>https://scan.quark.cn/business</code>；不会用模拟识别替代。填入真实凭据后即可完成端到端识别。
+</div>
+<div class="box warn">
+<b>2. 本地构建/自测阻塞：</b>本会话宿主终端全程故障（任何命令退出码 251，命令体不执行），且 GitHub 连接器为平台级只读（写入 403 <code>Resource not accessible by integration</code>）。因此我无法在本地执行 <code>flutter analyze / flutter test / flutter build</code>，也无法代推送代码到仓库。
+</div>
+<div class="box ok">
+<b>验证落地方式：</b>已将完整真实自测写入 CI 工作流 <code>.github/workflows/build-apk.yml</code>：① Python 后端单元测试（签名、请求构造、官方响应解析、错误码、HTTP 接口端到端）② <code>flutter analyze</code> 严格模式（error 即失败并输出 annotations）③ <code>flutter test</code>（默认配置无占位、签名算法、相似题数量/唯一性/精确求解、CSV/HTML/JSON 内容与转义、模型迁移字段）④ Release APK 构建与 v2.0.0 公开直链发布。上传后由 GitHub Actions 真实执行，可从 Actions 页面读取通过/失败明细。
+</div>
+</div>
+
+<div class="card">
+<h2>三、上传与触发验证</h2>
+<ol>
+<li>下载下方清单中的全部 20 个文件，按对应路径覆盖到仓库 <code>Radishbbtt/kids-learn-apk</code>（其余文件保持不变）。</li>
+<li>提交后 GitHub Actions 自动触发 <code>Build Android APK</code>，依次运行后端测试、严格分析、Flutter 测试、APK 构建。</li>
+<li>在 Actions 运行页可查看每一步真实结果；成功后从 Release <code>v2.0.0</code> 直接下载 APK（免登录 CDN 直链）。</li>
+<li>安装后：在「我的 → OCR 接口配置」填入夸克免费 API Key，即可真实体验拍照录题；数学错题点「相似题」可立即真实生成并关联；错题本右上角可导出当前筛选列表。</li>
+</ol>
+<div class="box ok">本地自测命令（在有 Flutter / Python 的机器）：<pre>cd kids_learn
+python3 -m unittest discover -s server -p 'test_*.py' -v
+flutter pub get &amp;&amp; flutter analyze &amp;&amp; flutter test
+flutter build apk --release</pre></div>
+</div>
+
+<div class="card">
+<h2>四、本次新增 / 修改文件清单（20）</h2>
+<table>
+<tr><th>路径（相对 kids_learn/）</th><th>状态</th><th>说明</th></tr>
+<tr><td><code>pubspec.yaml</code></td><td><span class="tag">改</span></td><td>新增 http / crypto / path_provider / share_plus / cross_file</td></tr>
+<tr><td><code>.github/workflows/build-apk.yml</code></td><td><span class="tag">改</span></td><td>后端测试 + 严格 analyze + flutter test + Release v2.0.0</td></tr>
+<tr><td><code>lib/models/models.dart</code></td><td><span class="tag">改</span></td><td>Grade / Subject.gradeId / Question.parentQuestionId / ExportFormat / SimilarQuestion</td></tr>
+<tr><td><code>lib/data/db_helper.dart</code></td><td><span class="tag">改</span></td><td>v2 迁移、grades/app_config 表、年级科目与相似题查询</td></tr>
+<tr><td><code>lib/services/ocr_config.dart</code></td><td><span class="tag new">新</span></td><td>夸克真实默认配置与参数校验</td></tr>
+<tr><td><code>lib/services/providers.dart</code></td><td><span class="tag">改</span></td><td>删除全部 Mock；夸克 SHA3-256 真实签名与响应解析；相似题服务</td></tr>
+<tr><td><code>lib/services/similar_engine.dart</code></td><td><span class="tag new">新</span></td><td>数学母题参数化变式与精确求解</td></tr>
+<tr><td><code>lib/services/export_service.dart</code></td><td><span class="tag new">新</span></td><td>CSV / HTML / JSON 导出与系统分享</td></tr>
+<tr><td><code>lib/state/app_state.dart</code></td><td><span class="tag">改</span></td><td>年级/配置/真实扫描/相似题关联/导出</td></tr>
+<tr><td><code>lib/screens/home_screen.dart</code></td><td><span class="tag">改</span></td><td>年级切换条、年级科目入口</td></tr>
+<tr><td><code>lib/screens/scan_screen.dart</code></td><td><span class="tag">改</span></td><td>真实 OCR 错误码与阻塞说明弹窗</td></tr>
+<tr><td><code>lib/screens/wrong_book_screen.dart</code></td><td><span class="tag">改</span></td><td>导出面板、相似题入口</td></tr>
+<tr><td><code>lib/screens/profile_screen.dart</code></td><td><span class="tag">改</span></td><td>年级管理 / OCR 配置入口</td></tr>
+<tr><td><code>lib/screens/grade_screen.dart</code></td><td><span class="tag new">新</span></td><td>1—12 年级与每年级自定义科目</td></tr>
+<tr><td><code>lib/screens/ocr_config_screen.dart</code></td><td><span class="tag new">新</span></td><td>配置页、跳过配置、真实连接测试</td></tr>
+<tr><td><code>lib/screens/similar_screen.dart</code></td><td><span class="tag new">新</span></td><td>指定数量生成相似题与关联展示</td></tr>
+<tr><td><code>server/app.py</code></td><td><span class="tag new">新</span></td><td>Python 标准库后端：/api/ocr、/api/similar、/api/health</td></tr>
+<tr><td><code>server/test_app.py</code></td><td><span class="tag new">新</span></td><td>后端单元测试（含 HTTP 端到端）</td></tr>
+<tr><td><code>test/stage2_test.dart</code></td><td><span class="tag new">新</span></td><td>Flutter 单元测试（配置/签名/相似题/导出/模型）</td></tr>
+<tr><td><code>stage2_delivery.html</code></td><td><span class="tag new">新</span></td><td>本交付说明页（无需上传到仓库）</td></tr>
+</table>
+</div>
+</div></body></html>

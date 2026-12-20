@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'grade_screen.dart';
 import 'scan_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -22,9 +23,11 @@ class HomeScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 children: [
                   _buildStreakCard(context, state),
+                  const SizedBox(height: 16),
+                  _buildGradeBar(context, state),
                   const SizedBox(height: 20),
-                  const Text('我的科目',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                  Text('${state.currentGrade?.name ?? '全部年级'}的科目',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
                   const SizedBox(height: 12),
                   GridView.builder(
                     shrinkWrap: true,
@@ -82,8 +85,75 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
+  Widget _buildGradeBar(BuildContext context, AppState state) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0x1A000000)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.school_outlined, size: 20, color: AppTheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('当前：${state.currentGrade?.name ?? '未选择'} · ${state.currentGrade?.stage ?? ''}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+          ),
+          TextButton(onPressed: () => _showGradePicker(context, state),
+              child: const Text('切换年级')),
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const GradeScreen(),
+            )),
+            icon: const Icon(Icons.manage_accounts_outlined, size: 16),
+            label: const Text('年级管理'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showGradePicker(BuildContext context, AppState state) {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('选择年级（1—12）',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 12),
+              for (final stage in const ['小学', '初中', '高中']) ...[
+                Text(stage, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  children: state.grades.where((g) => g.stage == stage).map((g) =>
+                    ChoiceChip(
+                      label: Text(g.name),
+                      selected: g.number == state.currentGradeNumber,
+                      onSelected: (_) async {
+                        await state.selectGrade(g.number);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                    ),
+                  ).toList(),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _gotoReview(BuildContext context) {
-    // 切到错题本.Tab（这里通过通知父级切换，MVP 用简单 snackbar 提示）
     ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请切换到底部「错题本」查看待复习题目')));
   }
@@ -138,27 +208,51 @@ class HomeScreen extends StatelessWidget {
 
   void _showAddDialog(BuildContext context, AppState state) {
     final nameCtrl = TextEditingController();
+    bool allGrades = false;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('新增科目'),
-        content: TextField(
-          controller: nameCtrl,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '如：科学'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () {
-              final name = nameCtrl.text.trim();
-              if (name.isEmpty) return;
-              state.addSubject(name);
-              Navigator.pop(ctx);
-            },
-            child: const Text('添加'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('新增科目'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(hintText: '如：科学'),
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: allGrades,
+                title: const Text('设为所有年级通用', style: TextStyle(fontSize: 13)),
+                onChanged: (v) => setS(() => allGrades = v ?? false),
+              ),
+              if (!allGrades)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('将添加到「${state.currentGrade?.name ?? '当前年级'}」',
+                      style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                ),
+            ],
           ),
-        ],
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            ElevatedButton(
+              onPressed: () async {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) return;
+                await state.addSubject(name,
+                    gradeId: allGrades ? null : state.currentGradeId,
+                    useCurrentGrade: false);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('添加'),
+            ),
+          ],
+        ),
       ),
     );
   }

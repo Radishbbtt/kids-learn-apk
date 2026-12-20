@@ -1,4 +1,54 @@
-// 数据模型：与 ER 图中的 6 张表一一对应。
+// 数据模型：与数据库表一一对应（第二阶段新增 grades / app_config 与关联字段）。
+
+/// 年级（1—12，覆盖小学一年级至高中三年级）。
+class Grade {
+  final int? id;
+  final int number;       // 1..12
+  final String name;      // 一年级..高三
+  final String stage;     // 小学 / 初中 / 高中
+  final String createdAt;
+
+  Grade({
+    this.id,
+    required this.number,
+    required this.name,
+    required this.stage,
+    required this.createdAt,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'number': number,
+        'name': name,
+        'stage': stage,
+        'created_at': createdAt,
+      };
+
+  factory Grade.fromMap(Map<String, dynamic> m) => Grade(
+        id: m['id'] as int?,
+        number: m['number'] as int,
+        name: m['name'] as String,
+        stage: m['stage'] as String,
+        createdAt: m['created_at'] as String,
+      );
+
+  /// 生成 1—12 年级标准数据。
+  static List<Grade> presetGrades(String now) {
+    const names = [
+      '一年级', '二年级', '三年级', '四年级', '五年级', '六年级',
+      '初一', '初二', '初三', '高一', '高二', '高三',
+    ];
+    return List.generate(12, (i) {
+      final n = i + 1;
+      return Grade(
+        number: n,
+        name: names[i],
+        stage: n <= 6 ? '小学' : (n <= 9 ? '初中' : '高中'),
+        createdAt: now,
+      );
+    });
+  }
+}
 
 class Subject {
   final int? id;
@@ -7,6 +57,7 @@ class Subject {
   final String color;     // 十六进制颜色字符串
   final int isPreset;     // 1=预置不可删
   final int sortOrder;
+  final int? gradeId;     // NULL=通用科目（所有年级可见），非 NULL=该年级专属
   final String createdAt;
 
   Subject({
@@ -16,6 +67,7 @@ class Subject {
     this.color = '#534AB7',
     this.isPreset = 0,
     this.sortOrder = 0,
+    this.gradeId,
     required this.createdAt,
   });
 
@@ -26,6 +78,7 @@ class Subject {
         'color': color,
         'is_preset': isPreset,
         'sort_order': sortOrder,
+        'grade_id': gradeId,
         'created_at': createdAt,
       };
 
@@ -36,6 +89,7 @@ class Subject {
         color: m['color'] as String? ?? '#534AB7',
         isPreset: (m['is_preset'] as int?) ?? 0,
         sortOrder: (m['sort_order'] as int?) ?? 0,
+        gradeId: m['grade_id'] as int?,
         createdAt: m['created_at'] as String,
       );
 }
@@ -95,6 +149,7 @@ class Question {
   final ErrorReason? errorReason;
   final String source;        // ocr_manual / question_bank
   final double mastery;       // 0..1
+  final int? parentQuestionId; // 相似题关联的母题 ID
   final String createdAt;
   final List<int> kpIds;      // 关联知识点（非表字段）
   final List<KnowledgePoint> kps; // 关联对象（非表字段）
@@ -110,6 +165,7 @@ class Question {
     this.errorReason,
     this.source = 'ocr_manual',
     this.mastery = 0.0,
+    this.parentQuestionId,
     required this.createdAt,
     this.kpIds = const [],
     this.kps = const [],
@@ -126,6 +182,7 @@ class Question {
         'error_reason': errorReason?.dbValue,
         'source': source,
         'mastery': mastery,
+        'parent_question_id': parentQuestionId,
         'created_at': createdAt,
       };
 
@@ -140,6 +197,7 @@ class Question {
         errorReason: ErrorReasonX.fromDb(m['error_reason'] as String?),
         source: m['source'] as String? ?? 'ocr_manual',
         mastery: (m['mastery'] as num?)?.toDouble() ?? 0.0,
+        parentQuestionId: m['parent_question_id'] as int?,
         createdAt: m['created_at'] as String,
       );
 }
@@ -240,4 +298,39 @@ class QuestionMatch {
     this.analysis = '',
     this.kpTags = const [],
   });
+}
+
+/// 基于母题生成的相似题（真实求解或真实模型生成，禁止模拟数据）。
+class SimilarQuestion {
+  final String stem;
+  final String answer;
+  final String analysis;
+  final String source; // math_variant / llm_similar
+
+  SimilarQuestion({
+    required this.stem,
+    required this.answer,
+    required this.analysis,
+    required this.source,
+  });
+}
+
+enum ExportFormat { csv, html, json }
+
+extension ExportFormatX on ExportFormat {
+  String get ext => switch (this) {
+        ExportFormat.csv => 'csv',
+        ExportFormat.html => 'html',
+        ExportFormat.json => 'json',
+      };
+  String get label => switch (this) {
+        ExportFormat.csv => 'CSV 表格（Excel/WPS）',
+        ExportFormat.html => 'HTML 错题卷（可打印）',
+        ExportFormat.json => 'JSON 完整数据',
+      };
+  String get mime => switch (this) {
+        ExportFormat.csv => 'text/csv; charset=utf-8',
+        ExportFormat.html => 'text/html; charset=utf-8',
+        ExportFormat.json => 'application/json; charset=utf-8',
+      };
 }
