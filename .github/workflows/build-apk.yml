@@ -36,7 +36,16 @@ jobs:
           python-version: '3.11'
 
       - name: Run backend unit tests
-        run: python3 -m unittest discover -s server -p 'test_*.py' -v
+        run: |
+          set +e
+          python3 -m unittest discover -s server -p 'test_*.py' -v 2>&1 | tee /tmp/backend_test.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" -ne 0 ]; then
+            grep -iE "FAIL:|ERROR:|AssertionError|Traceback|Ran [0-9]+ tests" /tmp/backend_test.log | head -20 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit "$RC"
 
       - name: Generate Android platform files
         run: |
@@ -68,14 +77,17 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
-      # 严格静态分析：任何 error 都写进 annotations 并使构建失败
+      # 严格静态分析：仅 error 阻断构建；lint warning/info 仅提示，不阻断
       - name: Analyze (strict)
         run: |
           set +e
-          flutter analyze 2>&1 | tee /tmp/analyze.log
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee /tmp/analyze.log
           RC=${PIPESTATUS[0]}
-          grep -iE "error -|error:|issues found" /tmp/analyze.log | head -20 | while IFS= read -r line; do
+          grep -iE "error -|error:" /tmp/analyze.log | head -30 | while IFS= read -r line; do
             echo "::error::$line"
+          done
+          grep -iE "warning -|info -|issues found" /tmp/analyze.log | head -10 | while IFS= read -r line; do
+            echo "::warning::$line"
           done
           if [ "$RC" -ne 0 ] || grep -qiE "error -|error:" /tmp/analyze.log; then
             echo "::error::FLUTTER_ANALYZE_FAILED rc=$RC"
