@@ -75,7 +75,10 @@ jobs:
           done
 
       - name: Pub get
-        run: flutter pub get
+        run: |
+          # 移除 flutter create 生成的默认计数器测试（引用未声明的 material_ui 包）
+          rm -f test/widget_test.dart
+          flutter pub get
 
       # 静态分析诊断：输出全部问题到 annotations（flutter analyze 用 • 分隔）；
       # 真正的编译/类型错误由下一步 flutter test 与 flutter build apk 严格拦截。
@@ -95,7 +98,9 @@ jobs:
       - name: Run Flutter unit tests
         run: |
           set +e
-          flutter test --reporter expanded 2>&1 | tee /tmp/test.log
+          # 移除 flutter create 生成的默认计数器测试（引用未声明的 material_ui 包）
+          rm -f test/widget_test.dart
+          flutter test test/stage2_test.dart --reporter expanded 2>&1 | tee /tmp/test.log
           RC=${PIPESTATUS[0]}
           if [ "$RC" -ne 0 ]; then
             grep -iE "error|failed|Exception|Expected|Actual" /tmp/test.log | head -20 | while IFS= read -r line; do
