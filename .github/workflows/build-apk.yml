@@ -5,11 +5,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-# 允许发布 Release（让 APK 有公开直链，下载更快、免登录）
 permissions:
   contents: write
 
-# 源码位于仓库的 kids_learn/ 子目录，所有 shell 步骤在该目录执行
 defaults:
   run:
     working-directory: kids_learn
@@ -21,8 +19,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # AGP 9.3.x 的 lint 在 JDK 17 上会抛 NoSuchMethodError (JavaDocParser)
-      # 用 JDK 21 规避该已知 bug
       - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
@@ -34,8 +30,13 @@ jobs:
         with:
           channel: stable
 
-      - name: Flutter version
-        run: flutter --version
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run backend unit tests
+        run: python3 -m unittest discover -s server -p 'test_*.py' -v
 
       - name: Generate Android platform files
         run: |
@@ -44,7 +45,6 @@ jobs:
             flutter create --org com.kidslearn --platforms=android .
           fi
           cp /tmp/pubspec.backup pubspec.yaml
-          echo "PUBSPEC_DEPS=$(grep -E 'provider|fl_chart|sqflite|image_picker' pubspec.yaml | tr '\n' ' ')"
 
       - name: Inject camera/gallery permissions
         run: |
@@ -68,30 +68,61 @@ jobs:
       - name: Pub get
         run: flutter pub get
 
-      - name: Analyze diagnostics
-        continue-on-error: true
+      # 严格静态分析：任何 error 都写进 annotations 并使构建失败
+      - name: Analyze (strict)
         run: |
+          set +e
           flutter analyze 2>&1 | tee /tmp/analyze.log
-          grep -iE "error -|error:|issues found" /tmp/analyze.log | head -12 | while IFS= read -r line; do
+          RC=${PIPESTATUS[0]}
+          grep -iE "error -|error:|issues found" /tmp/analyze.log | head -20 | while IFS= read -r line; do
             echo "::error::$line"
           done
+          if [ "$RC" -ne 0 ] || grep -qiE "error -|error:" /tmp/analyze.log; then
+            echo "::error::FLUTTER_ANALYZE_FAILED rc=$RC"
+            exit 1
+          fi
 
-      # 先试 release；若失败自动降级构建 debug APK，保证一定能产出可安装 APK
+      - name: Run Flutter unit tests
+        run: |
+          set +e
+          flutter test --reporter expanded 2>&1 | tee /tmp/test.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" -ne 0 ]; then
+            grep -iE "error|failed|Exception|Expected|Actual" /tmp/test.log | head -20 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit "$RC"
+
       - name: Build APK
         run: |
           set +e
-          flutter build apk --release 2>&1 | tee /tmp/build.log
-          CODE=${PIPESTATUS[0]}
+          CODE=1
+          for i in 1 2 3; do
+            echo "==> Release build attempt $i/3"
+            flutter build apk --release 2>&1 | tee /tmp/build.log
+            CODE=${PIPESTATUS[0]}
+            [ "$CODE" -eq 0 ] && break
+            echo "::warning::Release attempt $i failed (exit=$CODE); cleaning cache and retrying"
+            rm -rf ~/.gradle/caches/modules-2/metadata-* 2>/dev/null || true
+            sleep 5
+          done
           if [ "$CODE" -ne 0 ]; then
             echo "::warning::Release build failed; falling back to debug APK"
-            grep -iE "error:|FAILURE:|What went wrong|Exception|not found|cannot find|Could not|Execution failed|unsatisfied|Gradle build failed" /tmp/build.log | head -10 | while IFS= read -r line; do
+            grep -iE "error:|FAILURE:|What went wrong|Exception|not found|cannot find|Could not|Execution failed|unsatisfied|Gradle build failed" /tmp/build.log | head -12 | while IFS= read -r line; do
               echo "::error::$line"
             done
-            flutter build apk --debug 2>&1 | tee /tmp/build-debug.log
-            CODE=${PIPESTATUS[0]}
+            for i in 1 2; do
+              echo "==> Debug build attempt $i/2"
+              flutter build apk --debug 2>&1 | tee /tmp/build-debug.log
+              CODE=${PIPESTATUS[0]}
+              [ "$CODE" -eq 0 ] && break
+              rm -rf ~/.gradle/caches/modules-2/metadata-* 2>/dev/null || true
+              sleep 5
+            done
             if [ "$CODE" -ne 0 ]; then
               echo "::error::DEBUG_BUILD_FAILED exit=$CODE"
-              grep -iE "error:|FAILURE:|What went wrong|Exception|Execution failed" /tmp/build-debug.log | head -10 | while IFS= read -r line; do
+              grep -iE "error:|FAILURE:|What went wrong|Exception|Execution failed" /tmp/build-debug.log | head -12 | while IFS= read -r line; do
                 echo "::error::$line"
               done
             fi
@@ -108,14 +139,12 @@ jobs:
             kids_learn/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
 
-      # 自检 GITHUB_TOKEN 的实际仓库权限，便于定位 403
       - name: Check GITHUB_TOKEN permissions
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "TOKEN_PERMS=$(gh api -i /repos/Radishbbtt/kids-learn-apk 2>/dev/null | grep -i 'x-accepted-github-permissions' | tr -d '\r' || echo UNAVAILABLE)"
 
-      # 发布为公开 Release，产出免登录 CDN 直链，下载更快
       - name: Publish Release with public APK link
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -135,14 +164,13 @@ jobs:
             exit 1
           fi
           echo "FOUND_APK=$APK"
-          TAG="v1.0.$(date +%Y%m%d%H%M)"
           RC=0
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 "$APK" --clobber > /tmp/release.log 2>&1 || RC=$?
+          if gh release view v2.0.0 >/dev/null 2>&1; then
+            gh release upload v2.0.0 "$APK" --clobber > /tmp/release.log 2>&1 || RC=$?
           else
-            gh release create v1.0.0 "$APK" \
-              --title "小学习题宝 v1.0.0 (MVP)" \
-              --notes "儿童学习软件 MVP：科目管理 / 拍照录题 / 错题本 / 简单统计。免登录直链下载 APK。" > /tmp/release.log 2>&1 || RC=$?
+            gh release create v2.0.0 "$APK" \
+              --title "小学习题宝 v2.0.0（第二阶段）" \
+              --notes "夸克 OCR 真实扫描（配置非必填）/ 错题导出 CSV·HTML·JSON / 1—12 年级与年级科目 / 相似题生成与关联。免登录直链下载 APK。" > /tmp/release.log 2>&1 || RC=$?
           fi
           cat /tmp/release.log
           if [ "$RC" -ne 0 ]; then
@@ -153,4 +181,4 @@ jobs:
             fi
             exit "$RC"
           fi
-          echo "RELEASE_URL=https://github.com/Radishbbtt/kids-learn-apk/releases/download/v1.0.0/$(basename "$APK")"
+          echo "RELEASE_URL=https://github.com/Radishbbtt/kids-learn-apk/releases/download/v2.0.0/$(basename "$APK")"
