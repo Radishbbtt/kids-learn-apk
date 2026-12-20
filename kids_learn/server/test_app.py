@@ -178,7 +178,7 @@ class HttpApiTest(unittest.TestCase):
             class FakeResp:
                 def __enter__(self): return self
                 def __exit__(self, *a): return False
-                def read(self): return json.dumps(app.ParseQuarkResponseTest.SAMPLE).encode("utf-8")
+                def read(self): return json.dumps(ParseQuarkResponseTest.SAMPLE).encode("utf-8")
             return FakeResp()
 
         with patch.object(app, "urlopen", side_effect=fake_urlopen):
