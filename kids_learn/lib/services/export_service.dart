@@ -175,7 +175,7 @@ $cards
       'exportedAt': DateTime.now().toIso8601String(),
       'filter': filter.toJson(),
       'count': questions.length,
-      'questions': questions.mapIndexed((i, q) => {
+      'questions': questions.mapIndexed((i, q) {
             return {
               'index': i + 1,
               'id': q.id,

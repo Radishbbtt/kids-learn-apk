@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
+import 'package:crypto/crypto.dart' as sha3;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kids_learn/models/models.dart';
@@ -43,7 +43,7 @@ void main() {
         clientId: 'test_id',
         clientSecret: 'test_secret',
         signNonce: '091e00880df24ca0965f9416931b253c',
-        timestamp: 1694152918888,
+        timestamp: '1694152918888',
       );
       final expected = sha3.Sha3_256.convert(utf8.encode(
           'test_id_vision_SHA3-256_091e00880df24ca0965f9416931b253c_1694152918888_test_secret'))
@@ -111,7 +111,7 @@ void main() {
           errorReason: reason == null ? null : ErrorReasonX.fromDb(reason),
           parentQuestionId: parent,
           createdAt: '2026-12-20T10:00:00.000',
-          kps: const [KnowledgePoint(name: '一元二次方程', subjectId: 1)],
+          kps: [KnowledgePoint(name: '一元二次方程', subjectId: 1)],
         );
 
     final filter = ExportFilter(
@@ -124,7 +124,7 @@ void main() {
 
     test('CSV 含 BOM、表头、转义与全部字段', () {
       final csv = ExportService.buildCsv(
-        [_q(1, '解方程：x², "a" + 2 = 0\n第二行', reason: 'calc'),
+        [_q(1, '解方程：x², "a" + 2 = 0', reason: 'calc'),
          _q(2, '2x = 4', parent: 1)],
         subjectNames: {1: '数学'},
         gradeNames: {1: '三年级'},
@@ -137,6 +137,8 @@ void main() {
       expect(csv, contains('计算失误'));
       expect(csv, contains('一元二次方程'));
       expect(lines[2], endsWith(',1,2026-12-20T10:00:00.000'));
+      // 换行与 CRLF 须按 RFC4180 包裹在双引号内
+      expect(ExportService.csvCell('第一行\r\n第二行'), '"第一行\n第二行"');
     });
 
     test('HTML 带筛选摘要与转义，JSON 带完整筛选与关联', () {
