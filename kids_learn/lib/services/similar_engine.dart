@@ -74,7 +74,7 @@ class SimilarEngine {
         return (rand) => _makeLinear(rand, a, b, c);
       }
     }
-    final calc = RegExp(r'^(?:计算[:：]?)?(\d+)([+\-*/])(\d+)([+\-*/])(\d+)=?$')
+    final calc = RegExp(r'^(?:计算[:：]?)?(\d+)([+\-*/])(\d+)([+\-*/])(\d+)=?\??$')
         .firstMatch(s);
     if (calc != null) {
       final op1 = calc.group(2)!;

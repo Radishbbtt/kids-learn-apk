@@ -46,7 +46,7 @@ void main() {
           '3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532');
       expect(
           Sha3_256.hash(utf8.encode('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')),
-          '41c0dba2a9d624491716846b39354febf62b96c50a78effc920e79a3877eb8b4');
+          '41c0dba2a9d6240849100376a8235e2c82e1b9998a999e21db32dd97496d3376');
     });
 
     test('夸克 SHA3-256 签名与官方算法一致', () {
