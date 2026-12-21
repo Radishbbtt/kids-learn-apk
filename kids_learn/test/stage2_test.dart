@@ -1,13 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart' as sha3;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kids_learn/models/models.dart';
 import 'package:kids_learn/services/export_service.dart';
 import 'package:kids_learn/services/ocr_config.dart';
 import 'package:kids_learn/services/providers.dart';
+import 'package:kids_learn/services/sha3.dart';
 import 'package:kids_learn/services/similar_engine.dart';
 
 void main() {
@@ -38,6 +38,17 @@ void main() {
       expect(OcrConfig.fromJsonString(custom.toJsonString()).clientSecret, 'secret');
     });
 
+    test('SHA3-256 符合 NIST FIPS 202 标准向量', () {
+      // FIPS 202 官方测试向量，保证与夸克服务端签名算法完全一致
+      expect(Sha3_256.hash(utf8.encode('')),
+          'a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a');
+      expect(Sha3_256.hash(utf8.encode('abc')),
+          '3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532');
+      expect(
+          Sha3_256.hash(utf8.encode('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')),
+          '41c0dba2a9d624491716846b39354febf62b96c50a78effc920e79a3877eb8b4');
+    });
+
     test('夸克 SHA3-256 签名与官方算法一致', () {
       final sig = QuarkOcrProvider.buildSignature(
         clientId: 'test_id',
@@ -45,9 +56,8 @@ void main() {
         signNonce: '091e00880df24ca0965f9416931b253c',
         timestamp: '1694152918888',
       );
-      final expected = sha3.Sha3_256.convert(utf8.encode(
-          'test_id_vision_SHA3-256_091e00880df24ca0965f9416931b253c_1694152918888_test_secret'))
-          .toString();
+      final expected = Sha3_256.hash(utf8.encode(
+          'test_id_vision_SHA3-256_091e00880df24ca0965f9416931b253c_1694152918888_test_secret'));
       expect(sig, expected);
       expect(sig.length, 64);
       expect(sig, sig.toLowerCase());

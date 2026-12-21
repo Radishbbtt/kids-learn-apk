@@ -244,11 +244,11 @@ $cards
   }
 
   static Future<void> share(ExportResult result, ExportFormat format) async {
-    await SharePlus.instance.share(ShareParams(
-      files: [XFile(result.filePath)],
+    await Share.shareXFiles(
+      [XFile(result.filePath)],
       subject: result.fileName,
       text: '小学习题宝错题导出：${result.count} 道题（${format.label}）',
-    ));
+    );
   }
 
   static String _2(int v) => v.toString().padLeft(2, '0');

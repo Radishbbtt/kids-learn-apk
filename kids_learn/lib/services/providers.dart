@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart' as sha3;
 import 'package:http/http.dart' as http;
 
 import '../models/models.dart';
 import 'ocr_config.dart';
+import 'sha3.dart';
 import 'similar_engine.dart';
 
 /// 真实服务调用异常：code 为服务端错误码或本地校验码，message 为真实原因。
@@ -84,7 +84,7 @@ class QuarkOcrProvider implements OcrProvider {
       throw ServiceException('INVALID_SIGN_METHOD', '夸克签名算法仅支持 SHA3-256');
     }
     final raw = '${clientId}_${business}_${signMethod}_${signNonce}_${timestamp}_${clientSecret}';
-    return sha3.Sha3_256.convert(utf8.encode(raw)).toString().toLowerCase();
+    return Sha3_256.hash(utf8.encode(raw));
   }
 
   static String _randomNonce() {
